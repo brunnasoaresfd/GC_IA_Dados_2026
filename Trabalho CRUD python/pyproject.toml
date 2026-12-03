@@ -1,0 +1,13 @@
+[project]
+name = "api-personagens"
+version = "0.1.0"
+description = "API CRUD de personagens com FastAPI e SQLite"
+requires-python = ">=3.10"
+dependencies = [
+    "fastapi>=0.115",
+    "sqlmodel>=0.0.22",
+    "uvicorn[standard]>=0.30",
+]
+
+[tool.uv]
+package = false
