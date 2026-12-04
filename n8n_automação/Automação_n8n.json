@@ -1,0 +1,288 @@
+{
+  "name": "Organização automatizada de mensagens",
+  "nodes": [
+    {
+      "id": "8c0d3e97-8782-4536-8a76-46621be5f829",
+      "name": "Receber mensagens",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "organizar-mensagens",
+        "responseMode": "lastNode"
+      }
+    },
+    {
+      "id": "1750c49b-2757-415e-a60d-e529172a4b9a",
+      "name": "Classificar mensagens",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        240,
+        0
+      ],
+      "parameters": {
+        "jsCode": "const b = $input.first().json.body ?? $input.first().json;\nconst mensagens = Array.isArray(b) ? b : (Array.isArray(b.mensagens) ? b.mensagens : [b]);\nreturn mensagens.map(m => {\n const mensagem = String(m.mensagem ?? m.text ?? m.message ?? '').trim();\n if (!mensagem) throw new Error('Informe o campo mensagem');\n const t = mensagem.toLowerCase().normalize('NFD').replace(/[\\u0300-\\u036f]/g,'');\n const urgente = /urgente|emergencia|imediato|prazo hoje|vence hoje/.test(t);\n const categoria = /curso|aula|prova|atividade|faculdade|professor/.test(t) ? 'Academico' : /trabalho|cliente|reuniao|empresa|projeto/.test(t) ? 'Profissional' : /familia|amigo|aniversario|jantar/.test(t) ? 'Pessoal' : 'Outros';\n return {json:{id:String(m.id ?? $execution.id + '-' + Math.random().toString(36).slice(2)),remetente:String(m.remetente ?? m.from ?? 'Nao informado'),mensagem,data:String(m.data ?? new Date().toISOString()),categoria,prioridade:urgente?'Alta':categoria==='Outros'?'Baixa':'Media',status:'Pendente'}};\n});"
+      }
+    },
+    {
+      "id": "ff48db25-3be2-471e-bf90-ea8937989811",
+      "name": "Registrar no Google Sheets",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.6,
+      "position": [
+        480,
+        0
+      ],
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "CONFIGURE_ID_DA_PLANILHA"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Mensagens"
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {},
+          "schema": []
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "7461c7fc-1005-44c0-8da1-8c74db19733b",
+      "name": "Leia antes de ativar",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        0,
+        -360
+      ],
+      "parameters": {
+        "content": "## Configuração\nCrie uma planilha com aba Mensagens e cabeçalhos: id, remetente, mensagem, data, categoria, prioridade, status. Configure a credencial e selecione a planilha no nó Google Sheets. Conecte a plataforma de mensagens ao webhook POST, enviando remetente e mensagem. O status pode ser atualizado manualmente na planilha. Nenhuma integração de origem foi presumida.",
+        "height": 300,
+        "width": 560
+      }
+    },
+    {
+      "id": "a209dfea-2a45-49bf-9ada-28ad0bd6f4df",
+      "name": "Resumo diário",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        320
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "days",
+              "triggerAtHour": 18
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "99bf5bd6-8fe1-4e0f-8f6c-f5eddba31658",
+      "name": "Consultar mensagens",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.6,
+      "position": [
+        240,
+        320
+      ],
+      "parameters": {
+        "operation": "read",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "CONFIGURE_ID_DA_PLANILHA"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Mensagens"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "80be4fc9-3244-41c5-9ecf-c1b9dce4be9c",
+      "name": "Preparar resumo",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        480,
+        320
+      ],
+      "parameters": {
+        "jsCode": "const p = $input.all().map(i=>i.json).filter(m=>m.status==='Pendente');\np.sort((a,b)=>['Alta','Media','Baixa'].indexOf(a.prioridade)-['Alta','Media','Baixa'].indexOf(b.prioridade));\nreturn [{json:{assunto:'Resumo de mensagens pendentes',texto:'Total pendente: '+p.length+'\\n\\n'+p.map(m=>m.prioridade+' | '+m.categoria+' | '+m.remetente+' | '+m.mensagem).join('\\n')}}];"
+      }
+    },
+    {
+      "id": "652d48d5-301e-4bbd-aa1a-e8dcf998f66d",
+      "name": "Enviar resumo por email",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [
+        720,
+        320
+      ],
+      "parameters": {
+        "fromEmail": "CONFIGURE_EMAIL_REMETENTE",
+        "toEmail": "CONFIGURE_EMAIL_DESTINATARIO",
+        "subject": "={{ $json.assunto }}",
+        "emailFormat": "text",
+        "text": "={{ $json.texto }}",
+        "options": {}
+      }
+    },
+    {
+      "id": "96061cf1-6cd7-41ea-8335-c59584ab2a6c",
+      "name": "Verificar urgência",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        720,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "1ae1b1c2-6426-422a-8be9-f974f836e5da",
+              "leftValue": "={{ $json.prioridade }}",
+              "rightValue": "Alta",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "98daf707-96ea-4385-8100-5432c6e2d966",
+      "name": "Avisar urgência",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [
+        960,
+        0
+      ],
+      "parameters": {
+        "fromEmail": "CONFIGURE_EMAIL_REMETENTE",
+        "toEmail": "CONFIGURE_EMAIL_DESTINATARIO",
+        "subject": "Mensagem urgente",
+        "emailFormat": "text",
+        "text": "={{ $json.remetente + \": \" + $json.mensagem }}",
+        "options": {}
+      }
+    }
+  ],
+  "connections": {
+    "Receber mensagens": {
+      "main": [
+        [
+          {
+            "node": "Classificar mensagens",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Classificar mensagens": {
+      "main": [
+        [
+          {
+            "node": "Registrar no Google Sheets",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Resumo diário": {
+      "main": [
+        [
+          {
+            "node": "Consultar mensagens",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Consultar mensagens": {
+      "main": [
+        [
+          {
+            "node": "Preparar resumo",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Preparar resumo": {
+      "main": [
+        [
+          {
+            "node": "Enviar resumo por email",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Registrar no Google Sheets": {
+      "main": [
+        [
+          {
+            "node": "Verificar urgência",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Verificar urgência": {
+      "main": [
+        [
+          {
+            "node": "Avisar urgência",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "America/Sao_Paulo"
+  },
+  "pinData": {}
+}
